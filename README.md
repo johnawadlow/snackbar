@@ -1,36 +1,113 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Snackbar
 
-## Getting Started
+A personal note store with an MCP front door, so any assistant you're talking to
+can capture an idea wherever you happen to be.
 
-First, run the development server:
+The problem it solves is narrow and specific: ideas arrive on the couch, on a
+walk, at a desk that isn't yours — and by the time you're back at the machine
+where your notes live, they're gone. Snackbar puts the notes somewhere both you
+and your assistants can reach, and lets whichever assistant is already in the
+conversation write them down.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+It is not a Claude accessory. MCP is cross-vendor, so anything that speaks the
+protocol can post to it. The store is yours; the assistants are interchangeable
+front ends.
+
+## How it works
+
+```
+Phone / laptop / wherever          this app                Supabase
+┌──────────────────────┐      ┌──────────────────┐      ┌──────────┐
+│ any MCP-speaking     │─────▶│ /api/mcp         │─────▶│  notes   │
+│ assistant            │ HTTP │ bearer token     │      │          │
+└──────────────────────┘      │   → author       │      └──────────┘
+                              └──────────────────┘
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+One Next.js route handler, four tools, one table. That's the whole thing.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Per-client bearer tokens double as the author field.** Each client — phone,
+laptop, work machine — gets its own token, so the server *knows* who wrote a
+note rather than trusting a self-reported value, and a leaked token revokes one
+client instead of the whole store.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**Notes carry two orthogonal qualifiers.** `category` is the subject (music,
+code, video…) and is a free-form string the server never rejects — new ones just
+start appearing in `list_categories`. `type` is what the entry *is*, and is one
+of `idea`, `memory`, or `todo`. The distinction is load-bearing: category says
+which shelf, type says what eventually happens to it. A `memory` stays a note
+forever; a `todo` becomes work immediately; an `idea` waits until it's ripe.
 
-## Learn More
+## Tools
 
-To learn more about Next.js, take a look at the following resources:
+| Tool | What it does |
+|---|---|
+| `create_note` | Save a note. Author comes from the token, never from the caller. |
+| `list_notes` | Newest first; filter by type, category, or unreviewed-only. |
+| `search_notes` | Substring match over note text. |
+| `list_categories` | Which categories exist, with counts — check before inventing one. |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Listings return one compact line per note rather than JSON, so reading the whole
+store costs very little context.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Setup
 
-## Deploy on Vercel
+**1. Database.** Create a Supabase project, then:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+supabase link --project-ref <your-project-ref>
+supabase db push
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+**2. Tokens.** Generate one per client:
+
+```bash
+node -e "console.log('snk_phone_'+require('crypto').randomBytes(24).toString('base64url'))"
+```
+
+**3. Environment.** Copy `.env.example` to `.env.local` and fill in:
+
+- `SUPABASE_URL` — `https://<project-ref>.supabase.co`
+- `SUPABASE_SERVICE_ROLE_KEY` — the secret key, not the publishable one
+- `SNACKBAR_TOKENS` — JSON object mapping token to author, e.g.
+  `{"snk_phone_...":"phone","snk_home_...":"home"}`
+
+Adding a client is an env var edit. There is no token table and no admin UI — at
+this scale that would be more moving parts than the problem deserves.
+
+**4. Run it.**
+
+```bash
+npm install
+npm run dev
+```
+
+Deploy anywhere that runs Next.js; set the same three variables there.
+
+## Connecting a client
+
+**claude.ai (including mobile)** — Settings → Connectors → Add custom connector,
+point it at `https://<your-deployment>/api/mcp`, and set an `Authorization`
+header of `Bearer <token>`.
+
+**Claude Code** — `claude mcp add --transport http snackbar https://<your-deployment>/api/mcp --header "Authorization: Bearer <token>"`
+
+Any other MCP client that speaks Streamable HTTP works the same way.
+
+## A note on security
+
+Authorization is a bearer token and nothing else — there are no users, no roles,
+and no sharing. Row Level Security is enabled on the table with **zero policies**,
+so the anon key can read nothing; the server holds the service role key and does
+its own authorization. That means the deployment is exactly as private as its
+tokens, and a token in a client's config is a token someone with that device can
+read. Rotate by editing the env var.
+
+This is built for one person's notes. If you fork it for anything with more than
+one human in it, the auth model is the first thing to replace.
+
+## Status
+
+Working, but young. Built with [Claude Code](https://claude.com/claude-code) as
+part of an ongoing experiment in working with AI as a development partner — see
+[ai-workshop](https://github.com/johnawadlow/ai-workshop) for the wider setup.
