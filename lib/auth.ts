@@ -14,12 +14,24 @@ function tokenMap(): Map<string, string> {
   return tokens;
 }
 
-// The Authorization header is the preferred channel. claude.ai's custom
-// connector dialog only offers a URL and OAuth fields — no way to set a
-// header — so a `?token=` query parameter is accepted as a fallback.
+const TOKEN_PREFIX = "snk_";
+
+// Three channels, in order of preference:
+//   1. Authorization: Bearer <token>  — clients that can set headers
+//   2. ?token=<token>                 — clients that can't
+//   3. /api/mcp/<token>               — clients that also drop query strings,
+//                                       which is what claude.ai's custom
+//                                       connector turned out to do
 function presentedToken(req: Request, bearerToken?: string) {
   if (bearerToken) return bearerToken;
-  return new URL(req.url).searchParams.get("token") ?? undefined;
+
+  const url = new URL(req.url);
+
+  const fromQuery = url.searchParams.get("token");
+  if (fromQuery) return fromQuery;
+
+  const last = url.pathname.split("/").filter(Boolean).pop();
+  return last?.startsWith(TOKEN_PREFIX) ? last : undefined;
 }
 
 export function verifyToken(req: Request, bearerToken?: string) {

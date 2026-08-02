@@ -86,9 +86,13 @@ Deploy anywhere that runs Next.js; set the same three variables there.
 
 ## Connecting a client
 
-The token can travel two ways: an `Authorization: Bearer <token>` header
-(preferred), or a `?token=<token>` query parameter for clients that don't let
-you set headers.
+The token can travel three ways, and the server accepts all of them:
+
+| Channel | Use when |
+|---|---|
+| `Authorization: Bearer <token>` | the client lets you set headers |
+| `/api/mcp?token=<token>` | it doesn't |
+| `/api/mcp/<token>` | it also drops query strings |
 
 **Claude Code** — headers work, so use them:
 
@@ -97,15 +101,20 @@ claude mcp add --transport http snackbar https://<your-deployment>/api/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
-**claude.ai (desktop web; connectors are managed there, then usable on mobile)** —
-Settings → Connectors → Add custom connector. The dialog offers a URL and
-optional OAuth fields but no header field, so put the token in the URL:
+**claude.ai (managed on desktop web, then usable on mobile)** — Settings →
+Connectors → Add custom connector. The dialog offers a URL and optional OAuth
+fields, with no way to set a header, **and it drops the query string** — so the
+token has to be a path segment:
 
 ```
-https://<your-deployment>/api/mcp?token=<token>
+https://<your-deployment>/api/mcp/<token>
 ```
 
-Any other MCP client that speaks Streamable HTTP works with either form.
+Leave both OAuth fields empty; there is no separate authentication step, because
+the URL is the credential.
+
+Any other MCP client that speaks Streamable HTTP works with whichever form it
+can express.
 
 ## A note on security
 
