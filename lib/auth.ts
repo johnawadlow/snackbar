@@ -14,11 +14,20 @@ function tokenMap(): Map<string, string> {
   return tokens;
 }
 
-export function verifyToken(_req: Request, bearerToken?: string) {
-  if (!bearerToken) return undefined;
+// The Authorization header is the preferred channel. claude.ai's custom
+// connector dialog only offers a URL and OAuth fields — no way to set a
+// header — so a `?token=` query parameter is accepted as a fallback.
+function presentedToken(req: Request, bearerToken?: string) {
+  if (bearerToken) return bearerToken;
+  return new URL(req.url).searchParams.get("token") ?? undefined;
+}
 
-  const author = tokenMap().get(bearerToken);
+export function verifyToken(req: Request, bearerToken?: string) {
+  const token = presentedToken(req, bearerToken);
+  if (!token) return undefined;
+
+  const author = tokenMap().get(token);
   if (!author) return undefined;
 
-  return { token: bearerToken, clientId: author, scopes: [] };
+  return { token, clientId: author, scopes: [] };
 }

@@ -86,13 +86,26 @@ Deploy anywhere that runs Next.js; set the same three variables there.
 
 ## Connecting a client
 
-**claude.ai (including mobile)** — Settings → Connectors → Add custom connector,
-point it at `https://<your-deployment>/api/mcp`, and set an `Authorization`
-header of `Bearer <token>`.
+The token can travel two ways: an `Authorization: Bearer <token>` header
+(preferred), or a `?token=<token>` query parameter for clients that don't let
+you set headers.
 
-**Claude Code** — `claude mcp add --transport http snackbar https://<your-deployment>/api/mcp --header "Authorization: Bearer <token>"`
+**Claude Code** — headers work, so use them:
 
-Any other MCP client that speaks Streamable HTTP works the same way.
+```bash
+claude mcp add --transport http snackbar https://<your-deployment>/api/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+**claude.ai (desktop web; connectors are managed there, then usable on mobile)** —
+Settings → Connectors → Add custom connector. The dialog offers a URL and
+optional OAuth fields but no header field, so put the token in the URL:
+
+```
+https://<your-deployment>/api/mcp?token=<token>
+```
+
+Any other MCP client that speaks Streamable HTTP works with either form.
 
 ## A note on security
 
