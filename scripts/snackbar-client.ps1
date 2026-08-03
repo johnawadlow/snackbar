@@ -77,8 +77,12 @@ if (-not $BaseUrl) {
 }
 $BaseUrl = $BaseUrl.TrimEnd('/')
 
-if (-not (Test-Path (Join-Path $repoRoot '.vercel/project.json'))) {
-    throw "No .vercel/project.json in $repoRoot. Run 'npx vercel login' and 'npx vercel link' first."
+# vercel link writes project.json for a directory link, repo.json when it
+# recognizes the git remote and links the whole repo. Either one means linked.
+$linked = @('project.json', 'repo.json') |
+    Where-Object { Test-Path -LiteralPath (Join-Path $repoRoot ".vercel/$_") }
+if (-not $linked) {
+    throw "$repoRoot is not linked to a Vercel project. Run 'npx vercel login' and 'npx vercel link' first."
 }
 
 Push-Location $repoRoot
