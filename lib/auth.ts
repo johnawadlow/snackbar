@@ -65,7 +65,10 @@ async function verifyOAuthToken(token: string) {
       audience: resource,
     });
     sub = payload.sub;
-  } catch {
+  } catch (err) {
+    // Never the token, only why it lost: an opaque token and a wrong audience
+    // are the two likely first failures and they need telling apart.
+    console.warn(`OAuth token rejected: ${(err as Error).message}`);
     return undefined;
   }
   if (!sub) return undefined;
