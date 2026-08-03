@@ -75,6 +75,9 @@ node -e "console.log('snk_phone_'+require('crypto').randomBytes(24).toString('ba
 Adding a client is an env var edit. There is no token table and no admin UI — at
 this scale that would be more moving parts than the problem deserves.
 
+Once deployed, `scripts/snackbar-client.ps1` does that edit for you against
+Vercel — see [Managing clients](#managing-clients).
+
 **4. Run it.**
 
 ```bash
@@ -116,6 +119,42 @@ the URL is the credential.
 Any other MCP client that speaks Streamable HTTP works with whichever form it
 can express.
 
+## Managing clients
+
+`scripts/snackbar-client.ps1` adds, rotates, and revokes clients against a
+Vercel deployment. It generates the token, merges `SNACKBAR_TOKENS`, and
+redeploys.
+
+One-time setup:
+
+```powershell
+npx vercel login
+npx vercel link
+$env:SNACKBAR_BASE_URL = "https://<your-deployment>"   # or set it in your profile
+```
+
+Then:
+
+```powershell
+.\scripts\snackbar-client.ps1 -Name phone            # add, or rotate if it exists
+.\scripts\snackbar-client.ps1 -Name work
+.\scripts\snackbar-client.ps1 -Name phone -Remove    # revoke
+```
+
+**The new connector URL goes to the clipboard, never to stdout.** That is
+deliberate: it means the script is safe to run inside an AI coding session,
+where anything printed to the terminal is captured in a transcript that outlives
+the window. The assistant can drive the rotation without ever handling the
+credential.
+
+Two things it refuses to do: deploy from a dirty working tree (that would ship
+uncommitted changes), and remove your last client (that would lock you out).
+Pass `-NoDeploy` to stage a change without deploying.
+
+If `SNACKBAR_TOKENS` is marked **Sensitive** in the Vercel dashboard its value
+cannot be read back, and the script cannot merge it — it will say so rather than
+silently overwrite your other clients.
+
 ## A note on security
 
 Authorization is a bearer token and nothing else — there are no users, no roles,
@@ -123,7 +162,12 @@ and no sharing. Row Level Security is enabled on the table with **zero policies*
 so the anon key can read nothing; the server holds the service role key and does
 its own authorization. That means the deployment is exactly as private as its
 tokens, and a token in a client's config is a token someone with that device can
-read. Rotate by editing the env var.
+read. Rotate with `scripts/snackbar-client.ps1`.
+
+A token carried as a path segment lands in server access logs and browser
+history. That is a real cost, accepted only because claude.ai's connector dialog
+offers no header field; prefer the `Authorization` header wherever the client
+supports it.
 
 This is built for one person's notes. If you fork it for anything with more than
 one human in it, the auth model is the first thing to replace.
