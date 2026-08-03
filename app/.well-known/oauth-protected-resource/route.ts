@@ -1,6 +1,7 @@
 import {
   protectedResourceHandler,
   metadataCorsOptionsRequestHandler,
+  getPublicOrigin,
 } from "mcp-handler";
 
 // RFC 9728. withMcpAuth already sends unauthenticated clients here, so this
@@ -9,13 +10,16 @@ import {
 // the honest answer, and better than pointing at one that isn't there.
 const authServerUrl = process.env.SNACKBAR_AUTH_SERVER;
 
-const handler = authServerUrl
-  ? protectedResourceHandler({ authServerUrls: [authServerUrl] })
-  : null;
-
 export function GET(req: Request) {
-  if (!handler) return new Response("Not Found", { status: 404 });
-  return handler(req);
+  if (!authServerUrl) return new Response("Not Found", { status: 404 });
+
+  // Claude requires "resource" to match the URL typed into the connector
+  // exactly, path and all. The default derivation yields the bare origin,
+  // which would not match https://<host>/api/mcp.
+  return protectedResourceHandler({
+    authServerUrls: [authServerUrl],
+    resourceUrl: `${getPublicOrigin(req)}/api/mcp`,
+  })(req);
 }
 
 export const OPTIONS = metadataCorsOptionsRequestHandler();
