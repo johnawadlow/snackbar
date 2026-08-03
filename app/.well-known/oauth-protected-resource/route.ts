@@ -15,10 +15,11 @@ export function GET(req: Request) {
 
   // Claude requires "resource" to match the URL typed into the connector
   // exactly, path and all. The default derivation yields the bare origin,
-  // which would not match https://<host>/api/mcp.
+  // which would not match https://<host>/api/mcp. SNACKBAR_RESOURCE is the
+  // same string the token audience is checked against, so the two cannot drift.
   return protectedResourceHandler({
     authServerUrls: [authServerUrl],
-    resourceUrl: `${getPublicOrigin(req)}/api/mcp`,
+    resourceUrl: process.env.SNACKBAR_RESOURCE ?? `${getPublicOrigin(req)}/api/mcp`,
   })(req);
 }
 
