@@ -93,7 +93,11 @@ try {
 
     $rawMap = Read-EnvValue -Path $pullFile -Key $envVar
     if (-not $rawMap) {
-        throw "$envVar came back empty. If it is marked Sensitive in the Vercel dashboard its value cannot be read back, and this script cannot merge it."
+        throw "$envVar came back empty. Check that it is set on the $target environment."
+    }
+    # Sensitive vars are write-only: env pull returns this placeholder, not the value.
+    if ($rawMap -eq '[SENSITIVE]') {
+        throw "$envVar is marked Sensitive in Vercel, so its value cannot be read back and cannot be merged. Unmark it, or move to one env var per client."
     }
 
     $parsed = $rawMap | ConvertFrom-Json
