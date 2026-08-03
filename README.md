@@ -19,17 +19,22 @@ front ends.
 Phone / laptop / wherever          this app                Supabase
 ┌──────────────────────┐      ┌──────────────────┐      ┌──────────┐
 │ any MCP-speaking     │─────▶│ /api/mcp         │─────▶│  notes   │
-│ assistant            │ HTTP │ bearer token     │      │          │
+│ assistant            │ HTTP │ OAuth or bearer  │      │          │
 └──────────────────────┘      │   → author       │      └──────────┘
                               └──────────────────┘
 ```
 
 One Next.js route handler, four tools, one table. That's the whole thing.
 
-**Per-client bearer tokens double as the author field.** Each client — phone,
-laptop, work machine — gets its own token, so the server *knows* who wrote a
-note rather than trusting a self-reported value, and a leaked token revokes one
-client instead of the whole store.
+**The credential is the author field.** claude.ai connects over OAuth, and its
+notes are authored `claude`. Any client that can set a header presents a
+per-client bearer token that maps to a name of its own. Either way the server
+*knows* who wrote a note instead of trusting a self-reported value.
+
+One OAuth connector covers an entire Claude account — web, desktop, and mobile
+all ride the same connection — so it can say *who* wrote a note but not *which
+device*. If you need that distinction it has to come from somewhere other than
+the credential.
 
 **Notes carry two orthogonal qualifiers.** `category` is the subject (music,
 code, video…) and is a free-form string the server never rejects — new ones just
@@ -42,7 +47,7 @@ forever; a `todo` becomes work immediately; an `idea` waits until it's ripe.
 
 | Tool | What it does |
 |---|---|
-| `create_note` | Save a note. Author comes from the token, never from the caller. |
+| `create_note` | Save a note. Author comes from the credential, never from the caller. |
 | `list_notes` | Newest first; filter by type, category, or unreviewed-only. |
 | `search_notes` | Substring match over note text. |
 | `list_categories` | Which categories exist, with counts — check before inventing one. |
@@ -59,115 +64,103 @@ supabase link --project-ref <your-project-ref>
 supabase db push
 ```
 
-**2. Tokens.** Generate one per client:
+**2. Authorization server.** Any OAuth 2.1 server that publishes
+[RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) metadata will do; this was
+built against a free Auth0 tenant. You need two things in it:
+
+- an **API** whose identifier is this server's MCP URL, exactly
+  (`https://<your-deployment>/api/mcp`) — it becomes the token audience
+- an **application**, registered as a public client so it authenticates with
+  PKCE and needs no secret, with `https://claude.ai/api/mcp/auth_callback` as an
+  allowed callback
+
+Then grant the application access to the API, and enable offline access on the
+API so refresh tokens are issued. In Auth0 that grant lives on the API's
+**Application Access** tab as *user-delegated* access — not the Client Access
+list beside it, which is for the machine-to-machine flow this doesn't use.
+Skipping it produces a clean login followed by `Client ... is not authorized to
+access resource server ...` in the tenant logs.
+
+**3. Tokens (optional).** For clients that can set their own headers and would
+rather not do an OAuth dance — Claude Code, scripts — generate a bearer token
+per client:
 
 ```bash
-node -e "console.log('snk_phone_'+require('crypto').randomBytes(24).toString('base64url'))"
+node -e "console.log('snk_'+require('crypto').randomBytes(24).toString('base64url'))"
 ```
 
-**3. Environment.** Copy `.env.example` to `.env.local` and fill in:
+**4. Environment.** Copy `.env.example` to `.env.local` and fill in:
 
 - `SUPABASE_URL` — `https://<project-ref>.supabase.co`
 - `SUPABASE_SERVICE_ROLE_KEY` — the secret key, not the publishable one
-- `SNACKBAR_TOKENS` — JSON object mapping token to author, e.g.
-  `{"snk_phone_...":"phone","snk_home_...":"home"}`
+- `SNACKBAR_AUTH_SERVER` — your authorization server's issuer URL, exactly as it
+  appears in its own metadata, trailing slash and all
+- `SNACKBAR_RESOURCE` — this server's MCP URL. It has to equal the API
+  identifier *and* the URL users type into their client; all three are compared
+- `SNACKBAR_ALLOWED_SUBJECT` — the single `sub` allowed in. **Leave it unset and
+  every OAuth token is refused**, which is the safe direction to fail
+- `SNACKBAR_TOKENS` — optional JSON object mapping bearer token to author, e.g.
+  `{"snk_...":"laptop"}`. Absent means no bearer clients, not a broken install
 
-Adding a client is an env var edit. There is no token table and no admin UI — at
-this scale that would be more moving parts than the problem deserves.
+Adding a bearer client is an env var edit. There is no token table and no admin
+UI — at this scale that would be more moving parts than the problem deserves.
 
-Once deployed, `scripts/snackbar-client.ps1` does that edit for you against
-Vercel — see [Managing clients](#managing-clients).
-
-**4. Run it.**
+**5. Run it.**
 
 ```bash
 npm install
 npm run dev
 ```
 
-Deploy anywhere that runs Next.js; set the same three variables there.
+Deploy anywhere that runs Next.js; set the same variables there.
 
 ## Connecting a client
 
-The token can travel three ways, and the server accepts all of them:
+**claude.ai (set up on desktop web, then usable on mobile)** — Settings →
+Connectors → Add custom connector, with the plain MCP URL and no credential in
+it:
 
-| Channel | Use when |
-|---|---|
-| `Authorization: Bearer <token>` | the client lets you set headers |
-| `/api/mcp?token=<token>` | it doesn't |
-| `/api/mcp/<token>` | it also drops query strings |
+```
+https://<your-deployment>/api/mcp
+```
 
-**Claude Code** — headers work, so use them:
+Open **Advanced settings** and paste your application's OAuth Client ID. Leave
+the secret blank — a public client proves itself with PKCE. Connecting sends you
+to your authorization server to sign in and returns you with a token.
+
+Leaving the Client ID blank makes Claude attempt Dynamic Client Registration
+instead. Auth0 gates DCR behind a paid plan, so on a free tenant the
+pre-registered Client ID is the way through.
+
+**Claude Code** — headers work here, so a bearer token is less machinery than an
+OAuth flow:
 
 ```bash
 claude mcp add --transport http snackbar https://<your-deployment>/api/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
-**claude.ai (managed on desktop web, then usable on mobile)** — Settings →
-Connectors → Add custom connector. The dialog offers a URL and optional OAuth
-fields, with no way to set a header, **and it drops the query string** — so the
-token has to be a path segment:
-
-```
-https://<your-deployment>/api/mcp/<token>
-```
-
-Leave both OAuth fields empty; there is no separate authentication step, because
-the URL is the credential.
-
-Any other MCP client that speaks Streamable HTTP works with whichever form it
-can express.
-
-## Managing clients
-
-`scripts/snackbar-client.ps1` adds, rotates, and revokes clients against a
-Vercel deployment. It generates the token, merges `SNACKBAR_TOKENS`, and
-redeploys.
-
-One-time setup:
-
-```powershell
-npx vercel login
-npx vercel link
-$env:SNACKBAR_BASE_URL = "https://<your-deployment>"   # or set it in your profile
-```
-
-Then:
-
-```powershell
-.\scripts\snackbar-client.ps1 -Name phone            # add, or rotate if it exists
-.\scripts\snackbar-client.ps1 -Name work
-.\scripts\snackbar-client.ps1 -Name phone -Remove    # revoke
-```
-
-**The new connector URL goes to the clipboard, never to stdout.** That is
-deliberate: it means the script is safe to run inside an AI coding session,
-where anything printed to the terminal is captured in a transcript that outlives
-the window. The assistant can drive the rotation without ever handling the
-credential.
-
-Two things it refuses to do: deploy from a dirty working tree (that would ship
-uncommitted changes), and remove your last client (that would lock you out).
-Pass `-NoDeploy` to stage a change without deploying.
-
-If `SNACKBAR_TOKENS` is marked **Sensitive** in the Vercel dashboard its value
-cannot be read back, and the script cannot merge it — it will say so rather than
-silently overwrite your other clients.
+The server also reads a token from `?token=` or a trailing `/api/mcp/<token>`
+path segment, for clients that can express neither of the above. Both leave a
+credential in places that get logged — see below before reaching for them.
 
 ## A note on security
 
-Authorization is a bearer token and nothing else — there are no users, no roles,
-and no sharing. Row Level Security is enabled on the table with **zero policies**,
-so the anon key can read nothing; the server holds the service role key and does
-its own authorization. That means the deployment is exactly as private as its
-tokens, and a token in a client's config is a token someone with that device can
-read. Rotate with `scripts/snackbar-client.ps1`.
+There are no users, no roles, and no sharing. Row Level Security is enabled on
+the table with **zero policies**, so the anon key can read nothing; the server
+holds the service role key and does its own authorization.
 
-A token carried as a path segment lands in server access logs and browser
-history. That is a real cost, accepted only because claude.ai's connector dialog
-offers no header field; prefer the `Authorization` header wherever the client
-supports it.
+**Signing in is not the same as being allowed in.** A valid OAuth token proves
+who someone is, and on an authorization server that accepts Google logins that
+is anyone with a Google account. `SNACKBAR_ALLOWED_SUBJECT` names the one
+subject admitted. Unset, it refuses everyone rather than admitting everyone —
+a half-configured deployment should be shut, not open. A refused token logs the
+subject it presented, which is how you learn your own the first time.
+
+A token carried in a query string or a path segment lands in server access logs,
+proxies, and browser history, and the MCP specification prohibits it outright.
+Those routes remain for clients that can do nothing else, but OAuth or an
+`Authorization` header is the answer wherever a client supports one.
 
 This is built for one person's notes. If you fork it for anything with more than
 one human in it, the auth model is the first thing to replace.
