@@ -175,6 +175,5 @@ const base = createMcpHandler(
   { serverInfo: { name: "snackbar", version: "1.0.0" } },
 );
 
-// Mounted at both /api/mcp (Authorization header or ?token=) and
-// /api/mcp/<token>, for clients that can send neither.
+// Mounted at /api/mcp only, and only Authorization: Bearer <OAuth token>.
 export const handler = withMcpAuth(base, verifyToken, { required: true });

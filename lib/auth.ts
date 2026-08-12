@@ -1,41 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
-let tokens: Map<string, string> | null = null;
-
-// SNACKBAR_TOKENS is a JSON object mapping token -> author, e.g.
-// {"tok_abc...":"phone","tok_def...":"home"}
-// The token IS the identity: a leaked token revokes one client, not the inbox.
-// Optional now that OAuth can carry a client: an absent map means no bearer
-// clients, not a broken deployment.
-function tokenMap(): Map<string, string> {
-  if (tokens) return tokens;
-
-  const raw = process.env.SNACKBAR_TOKENS;
-  const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-  tokens = new Map(Object.entries(parsed));
-  return tokens;
-}
-
-const TOKEN_PREFIX = "snk_";
-
-// Three channels, in order of preference:
-//   1. Authorization: Bearer <token>  — clients that can set headers
-//   2. ?token=<token>                 — clients that can't
-//   3. /api/mcp/<token>               — clients that also drop query strings,
-//                                       which is what claude.ai's custom
-//                                       connector turned out to do
-function presentedToken(req: Request, bearerToken?: string) {
-  if (bearerToken) return bearerToken;
-
-  const url = new URL(req.url);
-
-  const fromQuery = url.searchParams.get("token");
-  if (fromQuery) return fromQuery;
-
-  const last = url.pathname.split("/").filter(Boolean).pop();
-  return last?.startsWith(TOKEN_PREFIX) ? last : undefined;
-}
-
 const issuer = process.env.SNACKBAR_AUTH_SERVER;
 const resource = process.env.SNACKBAR_RESOURCE;
 const allowedSubject = process.env.SNACKBAR_ALLOWED_SUBJECT;
@@ -88,12 +52,10 @@ async function verifyOAuthToken(token: string) {
   return { token, clientId: "claude", scopes: [] };
 }
 
-export async function verifyToken(req: Request, bearerToken?: string) {
-  const token = presentedToken(req, bearerToken);
-  if (!token) return undefined;
+// The request is unused, but mcp-handler calls this as (req, bearerToken) and
+// the position has to hold.
+export async function verifyToken(_req: Request, bearerToken?: string) {
+  if (!bearerToken) return undefined;
 
-  const author = tokenMap().get(token);
-  if (author) return { token, clientId: author, scopes: [] };
-
-  return verifyOAuthToken(token);
+  return verifyOAuthToken(bearerToken);
 }

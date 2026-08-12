@@ -81,15 +81,7 @@ list beside it, which is for the machine-to-machine flow this doesn't use.
 Skipping it produces a clean login followed by `Client ... is not authorized to
 access resource server ...` in the tenant logs.
 
-**3. Tokens (optional).** For clients that can set their own headers and would
-rather not do an OAuth dance — Claude Code, scripts — generate a bearer token
-per client:
-
-```bash
-node -e "console.log('snk_'+require('crypto').randomBytes(24).toString('base64url'))"
-```
-
-**4. Environment.** Copy `.env.example` to `.env.local` and fill in:
+**3. Environment.** Copy `.env.example` to `.env.local` and fill in:
 
 - `SUPABASE_URL` — `https://<project-ref>.supabase.co`
 - `SUPABASE_SERVICE_ROLE_KEY` — the secret key, not the publishable one
@@ -99,13 +91,11 @@ node -e "console.log('snk_'+require('crypto').randomBytes(24).toString('base64ur
   identifier *and* the URL users type into their client; all three are compared
 - `SNACKBAR_ALLOWED_SUBJECT` — the single `sub` allowed in. **Leave it unset and
   every OAuth token is refused**, which is the safe direction to fail
-- `SNACKBAR_TOKENS` — optional JSON object mapping bearer token to author, e.g.
-  `{"snk_...":"laptop"}`. Absent means no bearer clients, not a broken install
 
-Adding a bearer client is an env var edit. There is no token table and no admin
-UI — at this scale that would be more moving parts than the problem deserves.
+Every client authenticates the same way — OAuth against the authorization
+server, presenting `Authorization: Bearer <token>`. There is no second door.
 
-**5. Run it.**
+**4. Run it.**
 
 ```bash
 npm install
@@ -132,17 +122,15 @@ Leaving the Client ID blank makes Claude attempt Dynamic Client Registration
 instead. Auth0 gates DCR behind a paid plan, so on a free tenant the
 pre-registered Client ID is the way through.
 
-**Claude Code** — headers work here, so a bearer token is less machinery than an
-OAuth flow:
+**Claude Code** — the same OAuth flow, with no token to manage:
 
 ```bash
-claude mcp add --transport http snackbar https://<your-deployment>/api/mcp \
-  --header "Authorization: Bearer <token>"
+claude mcp add --transport http snackbar https://<your-deployment>/api/mcp
 ```
 
-The server also reads a token from `?token=` or a trailing `/api/mcp/<token>`
-path segment, for clients that can express neither of the above. Both leave a
-credential in places that get logged — see below before reaching for them.
+Then run `/mcp` and authenticate. The unauthenticated 401 carries a
+`WWW-Authenticate` header naming the protected-resource document, which names
+the authorization server; the client walks that chain on its own.
 
 ## A note on security
 
